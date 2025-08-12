@@ -1,0 +1,47 @@
+diff --git a/index.html b/index.html
+--- a/index.html
++++ b/index.html
+@@
+-  let lastTapSlot=null, lastTapTime=0;
++  /* v10.16s: tap/hold state + timings */
++  let lastTapSlot = null, lastTapTime = 0, dropHoldCooldownUntil = 0;
++  const DOUBLE_MS = 420, HOLD_MS = 2000;
++
++  /* v10.16s: register a double-tap and arm short cooldown to suppress hold */
++  function registerDoubleTap(idx){
++    const t = performance.now();
++    const isDouble = (lastTapSlot === idx) && (t - lastTapTime < DOUBLE_MS);
++    lastTapSlot = idx; lastTapTime = t;
++    if (isDouble) dropHoldCooldownUntil = t + 320; // block hold arming briefly
++    return isDouble;
++  }
+@@
+   function attachSlotGestures(div){
+     const idx = Number(div.dataset.idx);
+     let pressTimer=null, moved=false, startX=0, startY=0;
+@@
+-    const start=(e)=>{
+-      e.preventDefault();
++    const start=(e)=>{
++      e.preventDefault();
++      // v10.16s: if we just double-tapped, don't arm long-press yet
++      if (performance.now() < dropHoldCooldownUntil) return;
+@@
+-      pressTimer=setTimeout(()=>{ openDropModal(idx); }, 2000);
++      pressTimer=setTimeout(()=>{ openDropModal(idx); }, HOLD_MS);
+     };
+@@
+-    const end=(e)=>{
+-      const tNow=performance.now();
+-      if(pressTimer){ clearTimeout(pressTimer); pressTimer=null; }
++    const end=(e)=>{
++      if(pressTimer){ clearTimeout(pressTimer); pressTimer=null; }
+@@
+-      // Handle selection + potential double-tap
+-      P.sel=idx; drawInventory(); updateInvHint();
+-      // old double-tap logic (if any) ran here
++      // select
++      P.sel=idx; drawInventory(); updateInvHint();
++      // v10.16s: double-tap path takes priority and short-circuits
++      if (registerDoubleTap(idx)) { handleInvDoubleTap(idx); return; }
+     };
