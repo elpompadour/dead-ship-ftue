@@ -1,0 +1,957 @@
+# v10.16r: Pickup polish (box+emoji with bob/fade), context drop toast, "Drop 1" button,
+# remove extra workshop tool crate, ensure pickup label clears on loot.
+
+content = r"""<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>Dead Ship — FTUE v10.16r (Pickup polish + Drop UX)</title>
+<style>
+:root{ --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom); }
+html,body{ margin:0; height:100%; background:#000; color:#e6edf7; font:14px -apple-system,system-ui; overflow:hidden; }
+#cv{ position:fixed; inset:0; width:100vw; height:100vh; display:block; background:#061021; touch-action:none; }
+
+#hud{ position:fixed; top:calc(6px + var(--safe-t)); left:10px; right:10px; z-index:6; display:flex; justify-content:space-between; gap:8px; align-items:flex-start; }
+#bars{ display:grid; grid-template-columns:1fr; gap:6px; width:min(420px, 65vw); }
+.row{ display:flex; align-items:center; gap:8px; }
+.label{ width:70px; font:12px ui-monospace,monospace; color:#cfe2ff; text-align:right; opacity:.95; }
+.bar{ flex:1; height:10px; background:#13233f; border:1px solid #34517c; border-radius:4px; position:relative; overflow:hidden }
+.fill{ position:absolute; height:100%; left:0; top:0; width:0%; border-radius:3px }
+.prot{background:#ffb84d}.health{background:#ef4444}.o2{background:#7efcff}.food{background:#f59e0b}.water{background:#38bdf8}
+#hiddenIcon{ margin-left:10px; padding:4px 8px; border:1px solid #2f4c86; border-radius:8px; background:rgba(10,20,36,.8); color:#a7ffb4; font:12px ui-monospace; display:none; align-self:flex-start; }
+
+#statusIcons{ display:flex; gap:8px; margin-top:4px; padding-left:70px; }
+.statIcon{ display:none; padding:2px 6px; border:1px solid #5e77b1; border-radius:8px; background:rgba(16,24,40,.85); font:12px ui-monospace; color:#d8e6ff; }
+
+#invWrap{ position:fixed; left:50%; transform:translateX(-50%); bottom:calc(100px + var(--safe-b)); z-index:7; display:flex; flex-direction:column; align-items:center; gap:6px; }
+#invBar{ display:flex; gap:8px; background:rgba(12,20,36,.7); border:1px solid #5672a9; border-radius:12px; padding:6px 8px; }
+.slot{ width:40px; height:40px; border:1px solid #6e8fc7; border-radius:8px; display:flex; align-items:center; justify-content:center; position:relative; touch-action:manipulation; user-select:none; }
+.slot.sel{ outline:2px solid #ffea86; }
+.cnt{ position:absolute; right:-6px; bottom:-6px; background:#1f2f53; border:1px solid #8aa7df; color:#eaf1ff; font:11px ui-monospace; border-radius:8px; padding:0 4px; }
+.ico{ font-size:20px; }
+#invHint{ font:12px ui-monospace,monospace; color:#cfe2ff; opacity:.9; background:rgba(16,24,40,.0); border:0; padding:2px 6px; border-radius:6px; }
+
+#equipBody{position:fixed;top:50%;left:8px;transform:translateY(-50%);width:46px;height:46px;border:1px solid #6e8fc7;border-radius:10px;z-index:7;display:flex;align-items:center;justify-content:center;background:rgba(10,20,36,.65);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+#equipBody span{font-size:22px}
+
+.handsWrap{ position:fixed; top:50%; right:8px; transform:translateY(-50%); display:flex; flex-direction:column; gap:10px; z-index:7; }
+.hand{ width:46px; height:46px; border:1px solid #6e8fc7; border-radius:10px; background:rgba(10,20,36,.65); display:flex; align-items:center; justify-content:center; box-shadow:0 6px 18px rgba(0,0,0,.35); }
+.hand span{ font-size:22px; }
+
+#status{ position:fixed; top:calc(70px + var(--safe-t)); left:50%; transform:translateX(-50%); z-index:6;
+         font:12px ui-monospace,monospace; color:#eaf1ff; background:rgba(16,24,40,.85); border:1px solid #6f8ed2;
+         border-radius:8px; padding:4px 8px; display:none; }
+#toasts{ position:fixed; left:10px; top:calc(130px + var(--safe-t)); z-index:10; display:flex; flex-direction:column; gap:6px; }
+.toast{ background:rgba(16,24,40,.92); border:1px solid #6b8acc; color:#e9f2ff; padding:6px 8px; border-radius:8px; font:12px ui-monospace; opacity:1; transform:translateY(0); transition:opacity .4s ease, transform .4s ease; }
+.toast.hide{ opacity:0; transform:translateY(-10px); }
+
+#death{ position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:9;
+        background:rgba(0,0,0,.7); color:#ffd5d5; font:700 34px/1.1 ui-monospace,monospace; text-shadow:0 2px 0 #000; flex-direction:column; gap:10px; }
+#death small{ font:14px ui-monospace; color:#ffe7e7; opacity:.9; }
+
+#ctl{ position:fixed; left:0; right:0; bottom:calc(10px + var(--safe-b));
+      display:flex; justify-content:space-between; padding:0 10px; pointer-events:none; z-index:7; }
+.cluster{ display:flex; gap:10px; pointer-events:auto; }
+.btn{ width:74px; height:74px; font-size:20px; color:#f2f6ff; background:rgba(50,70,105,.97);
+      border:1px solid rgba(180,195,220,.98); border-radius:16px; display:flex; align-items:center; justify-content:center;
+      box-shadow:0 6px 18px rgba(0,0,0,.45); -webkit-tap-highlight-color:transparent }
+.btn.small{ width:54px; height:54px; font-size:14px } .btn:active{ transform:scale(.96) }
+
+.modalWrap{ position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:20; background:rgba(0,0,0,.45); }
+.modal{ width:min(460px,92vw); background:rgba(10,16,28,.98); border:1px solid #7492d4; border-radius:14px; padding:12px; }
+.modal h3{ margin:0 0 8px 0; font:600 16px -apple-system,system-ui; }
+.modal .rowBtns{ display:flex; gap:10px; justify-content:flex-end; margin-top:12px; }
+.modal .btn{ height:40px; width:auto; padding:0 12px; border-radius:10px; border:1px solid #88a0da; background:#2a3d68; color:#e9f2ff; }
+.modal .btn[disabled]{ opacity:.5; }
+.splitRow{ display:flex; align-items:center; gap:10px; font:12px ui-monospace; color:#cfe2ff; }
+.splitRow input[type=range]{ width:180px; }
+.splitRow input[type=number]{ width:64px; background:#14223f; color:#eaf1ff; border:1px solid #5672a9; border-radius:6px; padding:3px 6px; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<!-- HUD -->
+<div id="hud">
+  <div style="display:flex; gap:10px; align-items:flex-start;">
+    <div id="bars">
+      <div class="row"><div class="label">Protect</div><div class="bar"><div class="fill prot"   id="bProt"></div></div></div>
+      <div class="row"><div class="label">Health</div> <div class="bar"><div class="fill health" id="bHealth"></div></div></div>
+      <div class="row"><div class="label">O₂</div>     <div class="bar"><div class="fill o2"     id="bO2"></div></div></div>
+      <div class="row"><div class="label">Food</div>   <div class="bar"><div class="fill food"   id="bFood"></div></div></div>
+      <div class="row"><div class="label">Water</div>  <div class="bar"><div class="fill water"  id="bWater"></div></div></div>
+      <div id="statusIcons">
+        <div id="icBleed" class="statIcon">🩸 BLEED</div>
+        <div id="icSleep" class="statIcon">😴 SLEEP LOW</div>
+      </div>
+    </div>
+    <div id="hiddenIcon">🙈 HIDDEN</div>
+  </div>
+</div>
+
+<!-- Inventory -->
+<div id="invWrap">
+  <div id="invBar"></div>
+  <div id="invHint"></div>
+</div>
+
+<!-- Body slot (armor) -->
+<div id="equipBody" title="Body armor slot"><span>👤</span></div>
+
+<!-- Hand slots -->
+<div class="handsWrap">
+  <div class="hand" id="equipMain" title="Main hand"><span>✋</span></div>
+  <div class="hand" id="equipOff" title="Off hand"><span>🤚</span></div>
+</div>
+
+<!-- Status / Toasts / Death -->
+<div id="status"></div>
+<div id="death"><div>YOU DIED</div><small>Tap to respawn at cryo</small></div>
+<div id="toasts"></div>
+
+<!-- Modals: Armor / Tool / Crafting / Drop -->
+<div class="modalWrap" id="armorModal">
+  <div class="modal">
+    <h3 id="armorModalTitle">Equip Armor?</h3>
+    <div id="armorModalDesc" style="font:12px ui-monospace; color:#bcd3ff;"></div>
+    <div class="rowBtns">
+      <button class="btn" id="btnArmorCancel">Cancel</button>
+      <button class="btn" id="btnArmorConfirm">Equip</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalWrap" id="toolModal">
+  <div class="modal">
+    <h3 id="toolModalTitle">Equip Tool</h3>
+    <div id="toolModalDesc" style="font:12px ui-monospace; color:#bcd3ff; margin-bottom:10px;"></div>
+    <div class="rowBtns" style="justify-content:flex-start;">
+      <button class="btn" id="btnToolMain">Main Hand</button>
+      <button class="btn" id="btnToolOff">Off Hand</button>
+      <button class="btn" id="btnToolCancel" style="margin-left:auto;">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalWrap" id="craftModal">
+  <div class="modal">
+    <h3>Workbench — Crafting</h3>
+    <div id="craftList"></div>
+    <div class="rowBtns">
+      <button class="btn" id="btnCraftClose">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalWrap" id="dropModal">
+  <div class="modal">
+    <h3>Drop Item?</h3>
+    <div id="dropDesc" style="font:12px ui-monospace; color:#bcd3ff; margin-bottom:8px;"></div>
+    <div id="dropSplit" class="splitRow" style="display:none;">
+      <span>Quantity:</span>
+      <input id="dropRange" type="range" min="1" max="1" value="1" />
+      <input id="dropCount" type="number" min="1" max="1" value="1" />
+    </div>
+    <div class="rowBtns" style="justify-content:space-between; align-items:center;">
+      <button class="btn" id="btnDropOne" style="display:none;">Drop 1</button>
+      <button class="btn" id="btnDropAll">Drop All</button>
+      <div style="margin-left:auto;">
+        <button class="btn" id="btnDropCancel">No</button>
+        <button class="btn" id="btnDropConfirm">Yes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Controls -->
+<div id="ctl" aria-label="Touch Controls">
+  <div class="cluster">
+    <button class="btn" id="btnL">⟨</button>
+    <button class="btn" id="btnR">⟩</button>
+    <button class="btn small" id="btnC">Crouch</button>
+  </div>
+  <div class="cluster">
+    <button class="btn" id="btnJ">⤒</button>
+    <button class="btn small" id="btnA">Action</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  const cv=document.getElementById('cv'); const cx=cv.getContext('2d',{alpha:false})||cv.getContext('2d');
+  let DPR=1,VW=0,VH=0,READY=false;
+  const VERSION='v10.16r';
+  const BASE_COLOR='#9aa1ac';
+
+  // HUD refs
+  const UI={ bHealth:document.getElementById('bHealth'), bFood:document.getElementById('bFood'), bWater:document.getElementById('bWater'), bProt:document.getElementById('bProt'), bO2:document.getElementById('bO2'),
+             hidden:document.getElementById('hiddenIcon'), invBar:document.getElementById('invBar'), invHint:document.getElementById('invHint'), status:document.getElementById('status'),
+             toasts:document.getElementById('toasts'), equipBody:document.getElementById('equipBody'),
+             armorModal:document.getElementById('armorModal'), armorModalTitle:document.getElementById('armorModalTitle'),
+             armorModalDesc:document.getElementById('armorModalDesc'), btnArmorCancel:document.getElementById('btnArmorCancel'), btnArmorConfirm:document.getElementById('btnArmorConfirm'),
+             craftModal:document.getElementById('craftModal'), craftList:document.getElementById('craftList'), btnCraftClose:document.getElementById('btnCraftClose'),
+             equipMain:document.getElementById('equipMain'), equipOff:document.getElementById('equipOff'),
+             toolModal:document.getElementById('toolModal'), toolModalTitle:document.getElementById('toolModalTitle'), toolModalDesc:document.getElementById('toolModalDesc'),
+             btnToolMain:document.getElementById('btnToolMain'), btnToolOff:document.getElementById('btnToolOff'), btnToolCancel:document.getElementById('btnToolCancel'),
+             icBleed:document.getElementById('icBleed'), icSleep:document.getElementById('icSleep'),
+             dropModal:document.getElementById('dropModal'), dropDesc:document.getElementById('dropDesc'),
+             dropSplit:document.getElementById('dropSplit'), dropRange:document.getElementById('dropRange'), dropCount:document.getElementById('dropCount'),
+             btnDropCancel:document.getElementById('btnDropCancel'), btnDropConfirm:document.getElementById('btnDropConfirm'), btnDropAll:document.getElementById('btnDropAll'), btnDropOne:document.getElementById('btnDropOne')
+            };
+
+  // Viewport helpers
+  function getVW(){ return (window.visualViewport?.width)||window.innerWidth||document.documentElement.clientWidth||cv.clientWidth||0; }
+  function getVH(){ return (window.visualViewport?.height)||window.innerHeight||document.documentElement.clientHeight||cv.clientHeight||0; }
+  function fit(force){ const w=Math.floor(getVW()), h=Math.floor(getVH()); if(!force && w===VW && h===VH) return; DPR=Math.max(1,Math.min(2,window.devicePixelRatio||1)); VW=w; VH=h; cv.width=Math.max(1,Math.floor(VW*DPR)); cv.height=Math.max(1,Math.floor(VH*DPR)); cx.setTransform(DPR,0,0,DPR,0,0); cx.imageSmoothingEnabled=false; if(!READY && w>=320 && h>=320){ buildWorld(); READY=true; } }
+  window.addEventListener('resize',()=>fit(true));
+
+  // World constants
+  const UI_RESERVED=180, ROOM_W=300, ROOM_H=180, DOOR_W=24;
+  const THEMES=['quartersA','kitchen','workshop','med','corridor','quarters'];
+  const ROOM_ICON={quartersA:'🧊',quarters:'🛏️',kitchen:'🍲',workshop:'🛠️',med:'⚕️',corridor:'⇄'};
+  const ROOM_COLOR={ quartersA:'#1b2648', quarters:'#2a2f55', kitchen:'#1a355e', workshop:'#1a2e4a', med:'#123b3e', corridor:'#15223b' };
+
+  // Player + armor/protection
+  const ARMOR_BP={Common:25,Rare:50,Epic:75,Legendary:100};
+  const RARITY_COLOR={Common:'#9aa1ac',Rare:'#46c1ff',Epic:'#b084ff',Legendary:'#ffd54d'};
+  const ICON={food:'🍖',water:'💧',band:'🩹',junk:'🔩',scrap:'🛠️',tool:'🔧',rag:'🩲',tape:'📏',wire:'🧵',shard:'🗡️',can:'🥫','can-noise':'🔊', armor:'👕'};
+
+  const RECIPES=[
+    { id:'tool', name:'Pry-Knife (Tool)', out:{id:'tool', type:'tool', nonStack:true}, cost:{scrap:1, tape:1}, desc:'Open locks / light melee.' },
+    { id:'band', name:'Bandage', out:{id:'band'}, cost:{rag:1, tape:1}, desc:'Stops bleeding.' },
+    { id:'can-noise', name:'Noise Can (Tool)', out:{id:'can-noise', type:'tool', nonStack:true}, cost:{can:1, wire:1}, desc:'Throw to ping and lure.' },
+  ];
+
+  const P={ x:0,y:0,w:34,h:48,vx:0,vy:0,onGround:false,crouch:false, hidden:false,
+            health:100, food:34, water:34, o2:100, bleeding:0, sleep:50,
+            prot:0, tint:null, tintArmor:null, armor:null,
+            mainHand:null, offHand:null, face:1, swingT:0,
+            inv:new Array(8).fill(null), sel:0, attacking:false, dead:false };
+
+  // Camera
+  let cam={ox:0,oy:0}; const sx=x=>x-cam.ox, sy=y=>y-cam.oy; function updateCamera(dt){ const target=Math.max(0, Math.min(P.x+P.w/2 - VW*0.5, Math.max(0,WORLD_W-VW))); cam.ox+= (target-cam.ox)*Math.min(1, dt*8); cam.oy=0; }
+
+  // HUD helpers
+  function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+  function updateHUD(){
+    UI.bHealth.style.width = clamp(P.health,0,100)+'%';
+    UI.bFood.style.width = clamp(P.food,0,100)+'%';
+    UI.bWater.style.width = clamp(P.water,0,100)+'%';
+    UI.bProt.style.width = clamp(P.prot,0,100)+'%';
+    UI.bO2.style.width = clamp(P.o2,0,100)+'%';
+    UI.hidden.style.display=P.hidden?'inline-block':'none';
+    UI.icBleed.style.display = P.bleeding>0 ? 'inline-block' : 'none';
+    UI.icSleep.style.display = P.sleep<30 ? 'inline-block' : 'none';
+
+    UI.equipBody.innerHTML='';
+    const span=document.createElement('span'); span.textContent = P.armor ? ICON.armor : '👤';
+    if(P.armor && P.armor.rarity==='Rare'){ span.style.color = '#46c1ff'; } else { span.style.color=''; }
+    if(P.armor){
+      const val = ARMOR_BP[P.armor.rarity]||0;
+      UI.equipBody.style.borderColor=RARITY_COLOR[P.armor.rarity]||'#6e8fc7';
+      UI.equipBody.title = `${P.armor.name} — Protect ${val}`;
+    } else { UI.equipBody.style.borderColor='#6e8fc7'; UI.equipBody.title='Body armor slot'; }
+    UI.equipBody.appendChild(span);
+
+    UI.equipMain.innerHTML=''; UI.equipOff.innerHTML='';
+    const m=document.createElement('span'); m.textContent=P.mainHand ? itemIcon(P.mainHand) : '✋'; UI.equipMain.appendChild(m);
+    const o=document.createElement('span'); o.textContent=P.offHand ? itemIcon(P.offHand) : '🤚'; UI.equipOff.appendChild(o);
+    UI.equipMain.title = P.mainHand ? `Main: ${labelItem(P.mainHand)}` : 'Main hand';
+    UI.equipOff.title  = P.offHand ? `Off: ${labelItem(P.offHand)}` : 'Off hand';
+  }
+  function labelItem(it){ if(!it) return ''; if(it.type==='armor'){ const v=ARMOR_BP[it.rarity]||0; return `${it.name} (+${v})`; } return it.name||it.id; }
+  function showStatus(t){ UI.status.textContent=t; UI.status.style.display='inline-block'; clearTimeout(showStatus._t); showStatus._t=setTimeout(()=>UI.status.style.display='none',1200); }
+  function toastPlus(text){ const div=document.createElement('div'); div.className='toast'; div.textContent = text; UI.toasts.appendChild(div); setTimeout(()=>{ div.classList.add('hide'); setTimeout(()=>div.remove(),420); },1200); }
+
+  // Inventory helpers
+  function nonStacking(it){ return (it && (it.type==='armor' || it.type==='tool' || it.nonStack===true || it.id==='tool' || it.id==='can-noise')); }
+  function itemIcon(it){ if(!it) return '—'; if(it.type==='armor') return ICON.armor; return ICON[it.id] || '—'; }
+  function drawInventory(){
+    UI.invBar.innerHTML='';
+    for(let i=0;i<P.inv.length;i++){
+      const s=P.inv[i];
+      const div=document.createElement('div'); div.className='slot'+(i===P.sel?' sel':''); div.dataset.idx=i;
+      const span=document.createElement('span'); span.className='ico'; span.textContent=s?itemIcon(s):'—'; div.appendChild(span);
+      if(s && (s.qty>1) && !nonStacking(s)){ const c=document.createElement('div'); c.className='cnt'; c.textContent=s.qty; div.appendChild(c); }
+      attachSlotGestures(div);
+      UI.invBar.appendChild(div);
+    }
+  }
+  let lastTapSlot=null, lastTapTime=0;
+  function onSlotTap(idx){
+    const now = performance.now();
+    const isDouble = (lastTapSlot===idx) && (now - lastTapTime < 420);
+    P.sel = idx; drawInventory(); updateInvHint();
+    if(isDouble){ handleInvDoubleTap(idx); lastTapSlot=null; lastTapTime=0; }
+    else { lastTapSlot=idx; lastTapTime=now; }
+  }
+
+  // Long-press handling for drop
+  function attachSlotGestures(div){
+    const idx = Number(div.dataset.idx);
+    let pressTimer=null, moved=false, startX=0, startY=0;
+    const clear=()=>{ if(pressTimer){ clearTimeout(pressTimer); pressTimer=null; } };
+    const start=(e)=>{
+      e.preventDefault();
+      const s=P.inv[idx]; if(!s) return onSlotTap(idx);
+      moved=false; const t=e.touches?e.touches[0]:e;
+      startX=t.clientX; startY=t.clientY;
+      pressTimer=setTimeout(()=>{ openDropModal(idx); }, 2000);
+    };
+    const move=(e)=>{
+      if(!pressTimer) return;
+      const t=e.touches?e.touches[0]:e;
+      if(Math.hypot(t.clientX-startX, t.clientY-startY)>10){ moved=true; clear(); }
+    };
+    const end=(e)=>{
+      if(pressTimer){ clear(); if(!moved){ onSlotTap(idx); } }
+    };
+    div.addEventListener('pointerdown', start);
+    div.addEventListener('pointermove', move);
+    div.addEventListener('pointerup', end);
+    div.addEventListener('pointercancel', clear);
+    div.addEventListener('touchstart', start, {passive:false});
+    div.addEventListener('touchmove', move, {passive:false});
+    div.addEventListener('touchend', end, {passive:false});
+    div.addEventListener('touchcancel', clear, {passive:false});
+  }
+
+  function updateInvHint(){ const s=P.inv[P.sel]; UI.invHint.textContent = (!s)?'Tap a crate to loot. Long-press to drop.' : (s.type==='armor'?'Tap to Equip / Long-press to Drop':'Tap to Use/Equip • Long-press to Drop'); }
+  function addToInv(item,qty=1){
+    let obj = (typeof item==='string') ? {id:item, qty:qty} : Object.assign({qty:qty}, item);
+    if(!nonStacking(obj)){
+      for(let i=0;i<P.inv.length;i++){ const s=P.inv[i]; if(s && !nonStacking(s) && s.id===obj.id){ s.qty+=qty; drawInventory(); return true; } }
+    }
+    for(let i=0;i<P.inv.length;i++){ if(!P.inv[i]){ P.inv[i]=obj; drawInventory(); return true; } }
+    showStatus('Inventory full'); return false;
+  }
+  function removeFromInvIndex(idx,qty=1){
+    const s=P.inv[idx]; if(!s) return;
+    if(nonStacking(s)){ P.inv[idx]=null; }
+    else { s.qty-=qty; if(s.qty<=0) P.inv[idx]=null; }
+    drawInventory();
+  }
+  function findFirstEmptySlot(){ for(let i=0;i<P.inv.length;i++) if(!P.inv[i]) return i; return -1; }
+
+  // Use logic
+  function handleInvDoubleTap(idx){
+    const s=P.inv[idx]; if(!s){ showStatus('Empty slot'); return; }
+    if(s.type==='armor'){ openArmorModal('equip', s, idx); return; }
+    if(s.id==='tool' || s.id==='can-noise'){ openToolModal(s, idx); return; }
+    if(s.id==='food'){ P.food=Math.min(100,P.food+28); removeFromInvIndex(idx,1); showStatus('Ate food'); }
+    else if(s.id==='water'){ P.water=Math.min(100,P.water+34); removeFromInvIndex(idx,1); showStatus('Drank water'); }
+    else if(s.id==='band'){ if(P.bleeding>0){ P.bleeding=0; removeFromInvIndex(idx,1); showStatus('Bandaged'); } else showStatus('No bleeding'); }
+    else { showStatus('Cannot use'); }
+    updateHUD();
+  }
+
+  // Drop modal + logic
+  let dropState=null;
+  function openDropModal(idx){
+    const it=P.inv[idx]; if(!it) return;
+    dropState={idx, id:it.id, name:labelItem(it), max: nonStacking(it)?1:(it.qty||1)};
+    UI.dropDesc.textContent = nonStacking(it) ? `Drop ${dropState.name} here?` : `Drop ${dropState.name} — choose quantity.`;
+    UI.btnDropOne.style.display = dropState.max>1 ? 'inline-block' : 'none';
+    if(dropState.max>1){
+      UI.dropSplit.style.display='flex';
+      UI.dropRange.max=String(dropState.max);
+      UI.dropRange.value='1';
+      UI.dropCount.max=String(dropState.max);
+      UI.dropCount.value='1';
+    } else {
+      UI.dropSplit.style.display='none';
+    }
+    UI.dropModal.style.display='flex';
+  }
+  function closeDropModal(){ UI.dropModal.style.display='none'; dropState=null; }
+  UI.dropRange.addEventListener('input', ()=>{ UI.dropCount.value=UI.dropRange.value; });
+  UI.dropCount.addEventListener('input', ()=>{
+    let v=Math.max(1, Math.min(Number(UI.dropCount.value)||1, dropState?dropState.max:1));
+    UI.dropCount.value=String(v); UI.dropRange.value=String(v);
+  });
+  UI.btnDropCancel.addEventListener('click', closeDropModal);
+  UI.btnDropConfirm.addEventListener('click', ()=>{
+    if(!dropState) return;
+    const qty = dropState.max>1 ? Number(UI.dropRange.value)||1 : 1;
+    doDropFromInventory(dropState.idx, qty);
+    closeDropModal();
+  });
+  UI.btnDropAll.addEventListener('click', ()=>{
+    if(!dropState) return;
+    doDropFromInventory(dropState.idx, dropState.max);
+    closeDropModal();
+  });
+  UI.btnDropOne.addEventListener('click', ()=>{
+    if(!dropState) return;
+    doDropFromInventory(dropState.idx, 1);
+    closeDropModal();
+  });
+
+  function doDropFromInventory(idx, qty){
+    const s=P.inv[idx]; if(!s) return;
+    const dropQty = nonStacking(s) ? 1 : Math.min(qty, s.qty||1);
+    const id = 'DROP_'+Math.random().toString(36).slice(2);
+    const loot = nonStacking(s) ? [Object.assign({}, s, {qty:1})] : [{id:s.id, qty:dropQty}];
+    const glyph = itemIcon(s);
+    const px = P.x+P.w/2-8, py = P.y+P.h-12;
+    containers.push({id, x:px, y:py, w:18, h:12, opened:false, locked:false, pickup:true, loot, glyph, bob:Math.random()*Math.PI*2, life:999});
+    removeFromInvIndex(idx, dropQty);
+    toastPlus(`Dropped: ${glyph} ${labelItem(s)}${dropQty>1?` ×${dropQty}`:''}`);
+  }
+
+  // Armor modal
+  let armorModalState=null;
+  function openArmorModal(mode, item, idx){
+    armorModalState={mode,item,idx};
+    const val=ARMOR_BP[item.rarity]||0;
+    UI.armorModalTitle.textContent = mode==='equip' ? 'Equip Armor?' : 'Unequip Armor?';
+    UI.armorModalDesc.textContent = mode==='equip' ? `${item.name} — Protect ${val}` : `${P.armor?.name||''}`;
+    UI.btnArmorConfirm.textContent = mode==='equip' ? 'Equip' : 'Unequip';
+    UI.armorModal.style.display='flex';
+  }
+  function closeArmorModal(){ UI.armorModal.style.display='none'; armorModalState=null; }
+  UI.btnArmorCancel.addEventListener('click', closeArmorModal);
+  UI.btnArmorConfirm.addEventListener('click', ()=>{
+    if(!armorModalState) return;
+    if(armorModalState.mode==='equip'){ doEquipArmor(armorModalState.item, armorModalState.idx); }
+    else { doUnequipArmor(); }
+    closeArmorModal();
+  });
+
+  function doEquipArmor(item, idx){
+    if(P.armor){ showStatus('Body slot occupied'); return; }
+    removeFromInvIndex(idx,1);
+    P.armor = structuredClone(item);
+    P.prot = ARMOR_BP[item.rarity]||0;
+    P.tintArmor = (RARITY_COLOR[item.rarity]||null);
+    P.tint = P.hidden ? '#3aa37a' : P.tintArmor;
+    updateHUD();
+    toastPlus(`Equipped ${item.name} (+${P.prot})`);
+  }
+  function doUnequipArmor(){
+    if(!P.armor) return;
+    const ar = P.armor;
+    if(findFirstEmptySlot()<0){ showStatus('Inventory full'); return; }
+    addToInv(ar,1);
+    P.armor=null; P.prot=0; P.tintArmor=null;
+    P.tint = P.hidden ? '#3aa37a' : null;
+    updateHUD();
+    toastPlus('Unequipped armor');
+  }
+  UI.equipBody.addEventListener('pointerdown', (e)=>{ e.preventDefault(); if(P.armor){ openArmorModal('unequip', P.armor, -1); } });
+
+  // Tool modal / equip
+  let toolModalState=null;
+  function openToolModal(item, idx){
+    toolModalState={item,idx};
+    const label = item.id==='can-noise' ? 'Noise Can' : (item.name||'Pry-Knife');
+    UI.toolModalTitle.textContent='Equip Tool';
+    UI.toolModalDesc.textContent = `${label} — choose a hand.`;
+    UI.toolModal.style.display='flex';
+  }
+  function closeToolModal(){ UI.toolModal.style.display='none'; toolModalState=null; }
+  UI.btnToolCancel.addEventListener('click', closeToolModal);
+  UI.btnToolMain.addEventListener('click', ()=>{ if(toolModalState) { doEquipTool('main', toolModalState.item, toolModalState.idx); closeToolModal(); } });
+  UI.btnToolOff .addEventListener('click', ()=>{ if(toolModalState) { doEquipTool('off',  toolModalState.item, toolModalState.idx); closeToolModal(); } });
+
+  function doEquipTool(hand, item, idx){
+    if(findFirstEmptySlot()<0 && ((hand==='main' && P.mainHand) || (hand==='off' && P.offHand))){ showStatus('Inventory full'); return; }
+    if(hand==='main' && P.mainHand){ addToInv(P.mainHand,1); P.mainHand=null; }
+    if(hand==='off'  && P.offHand ){ addToInv(P.offHand ,1); P.offHand =null; }
+    removeFromInvIndex(idx,1);
+    const tool = {id:item.id, type:'tool', nonStack:true, name:item.id==='can-noise'?'Noise Can':(item.name||'Pry-Knife')};
+    if(hand==='main') P.mainHand=tool; else P.offHand=tool;
+    updateHUD();
+    toastPlus(`Equipped ${tool.name} → ${hand==='main'?'Main':'Off'} hand`);
+  }
+  function unequipHand(which){
+    const item = which==='main'?P.mainHand:P.offHand; if(!item) return;
+    if(findFirstEmptySlot()<0){ showStatus('Inventory full'); return; }
+    addToInv(item,1);
+    if(which==='main') P.mainHand=null; else P.offHand=null;
+    updateHUD(); toastPlus(`Unequipped ${item.name}`);
+  }
+  UI.equipMain.addEventListener('pointerdown', e=>{ e.preventDefault(); if(P.mainHand) unequipHand('main'); });
+  UI.equipOff .addEventListener('pointerdown', e=>{ e.preventDefault(); if(P.offHand ) unequipHand('off'); });
+
+  // World state
+  let FLOOR_Y=0, WORLD_W=0; let rooms=[], doors=[], containers=[], benches=[], beds=[], covers=[], cryos=[]; let bots=[];
+  const lures=[], projectiles=[];
+  let timeAcc=0, blinkT=0;
+
+  function buildWorld(){
+    FLOOR_Y = getVH() - UI_RESERVED;
+    const gap=DOOR_W; const ROOM_COUNT=6; WORLD_W = ROOM_COUNT*ROOM_W + (ROOM_COUNT-1)*gap;
+    rooms=[]; doors=[]; containers=[]; benches=[]; beds=[]; covers=[]; cryos=[]; bots=[];
+
+    for(let i=0;i<ROOM_COUNT;i++){
+      const rx=i*(ROOM_W+gap), theme=THEMES[i%THEMES.length];
+      rooms.push({i, x:rx, y:FLOOR_Y, w:ROOM_W, h:ROOM_H, theme});
+      covers.push({x:rx+80, y:FLOOR_Y-40, w:28, h:40, type:'tall'});
+      covers.push({x:rx+160, y:FLOOR_Y-20, w:50, h:20, type:'low'});
+      if(i<ROOM_COUNT-1){
+        const dX=rx+ROOM_W;
+        doors.push({ i, j:i+1, x:dX, y:FLOOR_Y-ROOM_H, w:DOOR_W, h:ROOM_H, closed:true, locked:false,
+          padLeft:{x:dX-36,y:FLOOR_Y-40, w:16, h:24}, padRight:{x:dX+36,y:FLOOR_Y-40, w:16, h:24}, autoT:0 });
+      }
+    }
+    if(doors[2]) doors[2].locked = true;
+
+    const R0=rooms[0]; cryos.push({x:R0.x+R0.w*0.12, y:FLOOR_Y-36, w:56, h:36, broken:true});
+    containers.push({id:'QA_A', x:R0.x+120, y:FLOOR_Y-18, w:28, h:18, opened:false, locked:false, theme:'quartersA', loot:[{id:'water',qty:1}]});
+    containers.push({id:'QA_B', x:R0.x+170, y:FLOOR_Y-18, w:28, h:18, opened:false, locked:false, theme:'quartersA', loot:[{id:'food',qty:1}]});
+    const rareVest = { type:'armor', id:'vest', name:'Rare Vest', rarity:'Rare', qty:1 };
+    containers.push({id:'QA_ARMOR', x:R0.x+210, y:FLOOR_Y-18, w:28, h:18, opened:false, locked:false, theme:'quartersA', loot:[rareVest]});
+
+    const R1=rooms[1]; containers.push({id:'K_A', x:R1.x+36, y:FLOOR_Y-18, w:28, h:18, opened:false, locked:false, theme:'kitchen', loot:[{id:'can',qty:1}]});    
+
+    const R2=rooms[2];
+    benches.push({x:R2.x+ROOM_W*0.15, y:FLOOR_Y-18, w:46, h:18});
+    containers.push({id:'WS_A', x:R2.x+ROOM_W*0.30, y:FLOOR_Y-18, w:28, h:18, opened:false, locked:false, theme:'workshop', loot:[{id:'scrap',qty:1},{id:'tape',qty:1}]});
+    containers.push({id:'WS_B', x:R2.x+ROOM_W*0.50, y:FLOOR_Y-18, w:28, h:18, opened:false, locked:false, theme:'workshop', loot:[{id:'wire',qty:1}] });
+
+    const R3=rooms[3]; containers.push({id:'M_A', x:R3.x+60, y:FLOOR_Y-18, w:28, h:18, opened:false, locked:false, theme:'med', loot:[{id:'band',qty:1}] });
+
+    const R5=rooms[5]; beds.push({x:R5.x+R5.w*0.70, y:FLOOR_Y-16, w:44, h:16});
+
+    P.x=R0.x+R0.w*0.25; P.y=FLOOR_Y-P.h; P.vx=0; P.vy=0; P.onGround=true;
+
+    const RB=rooms[4];
+    bots=[{
+      x:RB.x + RB.w*0.25, y:FLOOR_Y-26, w:26, h:26, vy:0,
+      vx:36, state:'patrol', hpMax:100, hp:100, enabled:true,
+      patrolMin: RB.x + 10, patrolMax: RB.x + RB.w - 10,
+      icon:'🟡', facing:1, fovDeg:60, fovRange:260, alertT:0, attackCd:0,
+      aggro:0, lastKnownX:null
+    }];
+
+    updateHUD(); drawInventory(); updateInvHint();
+  }
+
+  // Input
+  const keys={};
+  function bindHold(id,key){
+    const el=document.getElementById(id); if(!el) return;
+    const d=e=>{e.preventDefault(); keys[key]=true;};
+    const u=e=>{e.preventDefault(); keys[key]=false;};
+    el.addEventListener('touchstart',d,{passive:false}); el.addEventListener('touchend',u,{passive:false}); el.addEventListener('touchcancel',u,{passive:false});
+    el.addEventListener('pointerdown',d); el.addEventListener('pointerup',u); el.addEventListener('pointercancel',u);
+  }
+  bindHold('btnL','left'); bindHold('btnR','right');
+  document.getElementById('btnJ').addEventListener('pointerdown',()=>{ keys.jump=true; setTimeout(()=>keys.jump=false,120); });
+  document.getElementById('btnC').addEventListener('pointerdown',(e)=>{ e.preventDefault(); toggleCrouch(); });
+  document.getElementById('btnA').addEventListener('pointerdown',(e)=>{ e.preventDefault(); performAction(); });
+
+  addEventListener('keydown',e=>{
+    const k=e.key.toLowerCase();
+    if(['arrowleft','arrowright','arrowup',' ','arrowdown','control'].includes(e.key)) e.preventDefault();
+    if(k==='a'||k==='arrowleft'){ keys.left=true; P.face=-1; }
+    if(k==='d'||k==='arrowright'){ keys.right=true; P.face=1; }
+    if(k===' '||k==='w'||k==='arrowup') keys.jump=true;
+    if(k==='f'){ performAction(); }
+  });
+  addEventListener('keyup',e=>{ const k=e.key.toLowerCase(); if(k==='a'||k==='arrowleft') keys.left=false; if(k==='d'||k==='arrowright') keys.right=false; if(k===' '||k==='w'||k==='arrowup') keys.jump=false; });
+
+  // Helpers
+  function rectContains(r, x, y){ return x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h; }
+  function pathBlocked(ax, bx){ const left=Math.min(ax,bx), right=Math.max(ax,bx); for(const d of doors){ if(d.closed && d.x>=left && d.x<=right) return true; } return false; }
+  function playerRoomIndex(){ const cx=P.x+P.w/2, cy=P.y+P.h/2; for(const r of rooms){ if(cx>=r.x&&cx<=r.x+r.w&&cy>=r.y-r.h&&cy<=r.y) return r.i; } return -1; }
+  function overlap(a,b){ return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y; }
+  function doorBetween(ax,bx){ const left=Math.min(ax,bx), right=Math.max(ax,bx); for(const d of doors){ if(d.x>=left && d.x<=right) return d; } return null; }
+
+  // Collisions
+  function collide(ent,dt){
+    ent.onGround=false;
+    const ground={x:0,y:FLOOR_Y,w:WORLD_W,h:UI_RESERVED};
+    const a={x:ent.x,y:ent.y,w:ent.w,h:ent.h};
+    if(a.x<ground.x+ground.w && a.x+a.w>ground.x && a.y<ground.y+ground.h && a.y+a.h>ground.y){
+      const prevY=ent.y - (ent.vy||0)*dt;
+      if(prevY + a.h <= ground.y + 2){ ent.y=ground.y - a.h; ent.vy=0; ent.onGround=true; }
+    }
+    const prevX=ent.x - (ent.vx||0)*dt;
+    for(const d of doors){ if(!d.closed) continue; const b={x:d.x,y:d.y,w:d.w,h:d.h};
+      if(a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y){
+        if(prevX + a.w <= b.x){ ent.x=b.x-a.w; ent.vx=0; a.x=ent.x; }
+        else if(prevX >= b.x + b.w){ ent.x=b.x+b.w; ent.vx=0; a.x=ent.x; }
+        else { if(ent.x + ent.w/2 < d.x + d.w/2){ ent.x = d.x - ent.w - 1; } else { ent.x = d.x + d.w + 1; } ent.vx=0; a.x=ent.x; }
+      }
+    }
+    if(ent.y>FLOOR_Y-ent.h){ ent.y=FLOOR_Y-ent.h; ent.vy=0; ent.onGround=true; }
+    ent.x=Math.max(0,Math.min(ent.x,WORLD_W-ent.w));
+  }
+
+  // Sneak (cover) with tint override + restore
+  function computeHidden(){
+    const wasHidden = P.hidden;
+    if(!P.crouch){ P.hidden=false; }
+    else {
+      const a={x:P.x,y:P.y,w:P.w,h:P.h}; P.hidden = covers.some(c=>c.type==='tall' && overlap(a,{x:c.x,y:c.y,w:c.w,h:c.h}));
+    }
+    if(P.hidden && !wasHidden){ P.tint = '#3aa37a'; }
+    else if(!P.hidden && wasHidden){ P.tint = P.tintArmor || null; }
+  }
+  function toggleCrouch(){ const old=P.h; P.crouch=!P.crouch; const nh=P.crouch?30:48; if(nh<old){ P.h=nh; P.y+=(old-nh);} else { P.h=nh; P.y=FLOOR_Y-P.h; } computeHidden(); updateHUD(); }
+
+  // Interactions
+  const REACH_TAP=120;
+  function canReachCenter(cx,cy,opts){
+    const pcx=P.x+P.w/2, pcy=P.y+P.h/2;
+    if(Math.hypot(pcx-cx, pcy-cy) > REACH_TAP) return false;
+    if(!(opts && opts.bypassDoors) && pathBlocked(pcx, cx)) return false;
+    return true;
+  }
+  function interactTap(wx,wy){
+    for(const d of doors){
+      const pl={x:d.padLeft.x-8, y:d.padLeft.y-12, w:d.padLeft.w, h:d.padLeft.h};
+      const pr={x:d.padRight.x-8, y:d.padRight.y-12, w:d.padRight.w, h:d.padRight.h};
+      if(rectContains(pl, wx, wy) || rectContains(pr, wx, wy)){
+        const cx0 = rectContains(pl, wx, wy) ? (pl.x+pl.w/2) : (pr.x+pr.w/2);
+        const cy0 = rectContains(pl, wx, wy) ? (pl.y+pl.h/2) : (pr.y+pr.h/2);
+        if(!canReachCenter(cx0,cy0,{bypassDoors:true})){ showStatus('Too far'); return; }
+        if(d.locked){ showStatus('Locked (use pry tool)'); return; }
+        d.closed = !d.closed; d.autoT=0;
+        showStatus(d.closed ? 'Door closed' : 'Door opened');
+        return;
+      }
+    }
+    for(const b of benches){
+      if(rectContains(b, wx, wy)){
+        const cx0=b.x+b.w/2, cy0=b.y+b.h/2; if(!canReachCenter(cx0,cy0)){ showStatus('Too far'); return; }
+        openCraftModal(); return;
+      }
+    }
+    for(let i=0;i<containers.length;i++){
+      const c=containers[i];
+      if(c.opened) continue;
+      if(rectContains(c, wx, wy)){
+        const cx0=c.x+c.w/2, cy0=c.y+c.h/2; if(!canReachCenter(cx0,cy0)){ showStatus('Too far'); return; }
+        c.opened=true;
+        if(c.loot&&c.loot.length){
+          for(const drop of c.loot){
+            if(typeof drop==='object' && drop.type==='armor'){ addToInv(drop,1); toastPlus(`+ ${drop.name}`); }
+            else if(typeof drop==='object' && drop.type==='tool'){ addToInv(Object.assign({}, drop, {nonStack:true,type:'tool'}),1); toastPlus(`+ ${drop.name||drop.id}`); }
+            else { addToInv(drop.id, drop.qty||1); toastPlus(`+ ${drop.id} ×${drop.qty||1}`); }
+          }
+          c.loot.length=0;
+        } else { addToInv('junk',1); toastPlus('+ junk ×1'); }
+        showStatus('Looted');
+        // If this was a pickup-style item, remove it visually
+        if(c.pickup){ containers.splice(i,1); i--; }
+        return;
+      }
+    }
+  }
+
+  // Action
+  function performAction(){
+    if(P.vx>0) P.face=1; else if(P.vx<0) P.face=-1;
+    const hasPry = (P.mainHand && P.mainHand.id==='tool') || (P.offHand && P.offHand.id==='tool');
+    if(hasPry){
+      const pcx=P.x+P.w/2, pcy=P.y+P.h/2;
+      for(const d of doors){
+        const dcx=d.x + d.w/2, dcy=d.y + d.h/2;
+        if(d.locked && Math.abs(pcx-dcx) < 70 && Math.abs(pcy-dcy) < ROOM_H/2){
+          d.locked=false; d.closed=false; d.autoT=0;
+          P.swingT=0.25; showStatus('Pried door'); toastPlus('Door unlocked'); return;
+        }
+      }
+    }
+    const dmg = hasPry ? 18 : 8;
+    const range=40;
+    let target=null, best=1e9;
+    for(const b of bots){
+      const dx = (b.x+b.w/2) - (P.x+P.w/2);
+      const dy = (b.y+b.h/2) - (P.y+P.h/2);
+      const dist = Math.hypot(dx,dy);
+      if(dist<best && dist<range) { best=dist; target=b; }
+    }
+    if(target){
+      target.hp -= dmg; P.swingT=0.2; showStatus('Hit target'); if(target.hp<=0){ killBot(target); } return;
+    }
+    const handWithCan = (P.mainHand && P.mainHand.id==='can-noise') ? 'main' : ((P.offHand && P.offHand.id==='can-noise') ? 'off' : null);
+    if(handWithCan){
+      const speed=280, life=0.9;
+      const startX = P.face>0 ? (P.x+P.w) : P.x;
+      const proj={x:startX, y:P.y+P.h*0.6, vx:P.face*speed, vy:0, ttl:life};
+      projectiles.push(proj);
+      if(handWithCan==='main') P.mainHand=null; else P.offHand=null;
+      updateHUD(); P.swingT=0.2; showStatus('Threw can'); return;
+    }
+    showStatus('Nothing to do');
+  }
+
+  function killBot(b){
+    containers.push({id:'BOT_'+Math.random().toString(36).slice(2), x:b.x+6, y:b.y+b.h-10, w:20, h:12, opened:false, locked:false, pickup:true, loot:[{id:'scrap',qty:5}], glyph:ICON.scrap, bob:Math.random()*Math.PI*2, life:999});
+    bots = bots.filter(x=>x!==b);
+    toastPlus('Enemy down (scrap inside)');
+  }
+
+  function stepProjectiles(dt){
+    for(const p of projectiles){ 
+      p.x += p.vx*dt; p.y += p.vy*dt; p.ttl -= dt; 
+      let hit=false;
+      for(const d of doors){
+        if(!d.closed) continue;
+        const r={x:d.x,y:d.y,w:d.w,h:d.h};
+        if(p.x>=r.x && p.x<=r.x+r.w && p.y>=r.y && p.y<=r.y+r.h){ hit=true; break; }
+      }
+      if(hit || p.ttl<=0){
+        lures.push({x:p.x, y:p.y, ttl:3.0, life:3.0});
+        p.ttl=-1; showStatus('Ping!');
+      }
+    }
+    for(let i=projectiles.length-1;i>=0;i--) if(projectiles[i].ttl<=0) projectiles.splice(i,1);
+  }
+
+  function isOverUI(target){
+    return !!(target.closest('#hud') || target.closest('#invWrap') || target.closest('.modalWrap') || target.closest('#ctl') || target.closest('#equipBody') || target.closest('.handsWrap'));
+  }
+  function getWorldTap(e){ const r=cv.getBoundingClientRect(); return { wx:(e.clientX-r.left)+cam.ox, wy:(e.clientY-r.top)+cam.oy }; }
+  cv.addEventListener('pointerdown',(e)=>{ if(P.dead) return; if(isOverUI(e.target)) return; e.preventDefault(); const {wx,wy}=getWorldTap(e); interactTap(wx,wy); }, {passive:false});
+
+  // Crafting modal
+  function openCraftModal(){
+    UI.craftList.innerHTML='';
+    for(const r of RECIPES){
+      const row=document.createElement('div'); row.className='craftRow';
+      const meta=document.createElement('div'); meta.className='craftMeta';
+      const nm=document.createElement('div'); nm.className='craftName'; nm.textContent=r.name;
+      const desc=document.createElement('div'); desc.className='craftDesc'; desc.textContent=r.desc||'';
+      const need=document.createElement('div'); need.className='needLine';
+      for(const [k,v] of Object.entries(r.cost)){
+        const have=countItem(k);
+        const chip=document.createElement('span');
+        chip.className='needChip'+(have>=v?'':' miss');
+        chip.textContent=`${(ICON[k]||'•')} ${k}×${v} (${have})`;
+        need.appendChild(chip);
+      }
+      meta.appendChild(nm); meta.appendChild(desc); meta.appendChild(need);
+      const can = canCraft(r);
+      const btn=document.createElement('button'); btn.className='btn'; btn.textContent='Craft'; btn.disabled=!can;
+      btn.addEventListener('click',()=>{ doCraft(r); });
+      row.appendChild(meta); row.appendChild(btn);
+      UI.craftList.appendChild(row);
+    }
+    UI.craftModal.style.display='flex';
+  }
+  function closeCraftModal(){ UI.craftModal.style.display='none'; }
+  UI.btnCraftClose.addEventListener('click', closeCraftModal);
+  function countItem(id){ let n=0; for(const it of P.inv){ if(it && it.id===id) n+= (it.qty||1); } return n; }
+  function canCraft(recipe){ for(const k in recipe.cost){ if(countItem(k) < recipe.cost[k]) return false; } return true; }
+  function consumeItems(cost){
+    for(const k in cost){ if(countItem(k) < cost[k]) return false; }
+    for(const k in cost){
+      let rem=cost[k];
+      for(let i=0;i<P.inv.length && rem>0;i++){
+        const it=P.inv[i];
+        if(it && it.id===k){
+          const take=Math.min(rem, nonStacking(it)?1:(it.qty||1));
+          removeFromInvIndex(i, take);
+          rem -= take;
+        }
+      }
+    }
+    return true;
+  }
+  function doCraft(recipe){
+    if(!canCraft(recipe)){ showStatus('Missing parts'); return; }
+    const ok = consumeItems(recipe.cost);
+    if(!ok){ showStatus('Missing parts'); return; }
+    addToInv(recipe.out, 1);
+    drawInventory(); updateInvHint();
+    showStatus(`Crafted ${recipe.name}`); toastPlus(`+ ${recipe.name}`);
+    openCraftModal();
+  }
+
+  // Enemy AI & damage
+  function nearestLure(x){ let best=null, bd=1e9; for(const L of lures){ const d=Math.abs(L.x - x); if(d<bd){ bd=d; best=L; } } return best && bd<280 ? best : null; }
+  function botSeesPlayer(b){
+    const bx=b.x + b.w/2, px=P.x + P.w/2;
+    const dx = (px - bx), dist = Math.abs(dx);
+    if(dist>b.fovRange) return false;
+    const facingSign = (b.facing&&Math.sign(b.facing)) || (Math.sign(b.vx)||1);
+    if(Math.sign(dx)!==facingSign) return false;
+    if(pathBlocked(bx, px)) return false;
+    if(P.hidden) return false;
+    return true;
+  }
+  function applyDamage(dmg){
+    let remain=dmg;
+    if(P.prot>0){
+      const used=Math.min(P.prot, remain);
+      P.prot -= used; remain -= used;
+      if(P.prot<=0){ P.prot=0; P.tintArmor=null; P.armor=null; P.tint = P.hidden ? '#3aa37a' : null; toastPlus('Armor broken'); updateHUD(); }
+    }
+    if(remain>0){ P.health = Math.max(0, P.health - remain); }
+    updateHUD();
+  }
+  function stepBot(b,dt){
+    const bx=b.x+b.w/2;
+    let speedPatrol=36, speedPursue=78;
+    const heard = nearestLure(bx);
+    if(heard){ b.lastKnownX = heard.x; b.aggro = 2.5; b.state='alert'; b.icon='🟠'; }
+    if(botSeesPlayer(b)){ b.lastKnownX = P.x + P.w/2; b.aggro = 3.0; b.state = (Math.abs((P.x+P.w/2)-bx)<140)?'threat':'alert'; b.icon=(b.state==='threat')?'🔴':'🟠'; }
+    else { b.aggro = Math.max(0, b.aggro - dt); if(b.aggro<=0 && b.state!=='patrol') { b.state='return'; b.icon='🟡'; } }
+    if(b.state==='patrol'){
+      if(b.vx===0) b.vx=speedPatrol;
+      b.x += b.vx*dt;
+      if(b.x < b.patrolMin){ b.x=b.patrolMin; b.vx=Math.abs(speedPatrol); }
+      if(b.x + b.w > b.patrolMax){ b.x=b.patrolMax - b.w; b.vx=-Math.abs(speedPatrol); }
+    } else if(b.state==='alert' || b.state==='threat'){
+      const tx=b.lastKnownX;
+      const door=doorBetween(bx, tx);
+      if(door && door.closed){ b.vx=0; }
+      else {
+        const eps=1;
+        if(Math.abs(tx - (b.x+b.w/2))>eps){
+          b.vx = (tx>bx)?speedPursue:-speedPursue; b.x += b.vx*dt;
+        } else { b.vx = 0; }
+      }
+    } else if(b.state==='return'){
+      if(b.x + b.w < b.patrolMin){ b.vx = speedPatrol; b.x += b.vx*dt; }
+      else if(b.x > b.patrolMax){ b.vx = -speedPatrol; b.x += b.vx*dt; }
+      else { b.state='patrol'; b.icon='🟡'; b.vx = (b.vx>=0)?speedPatrol:-speedPatrol; }
+    }
+    if(b.vx>0) b.facing=1; else if(b.vx<0) b.facing=-1;
+    const contact = overlap({x:P.x,y:P.y,w:P.w,h:P.h},{x:b.x,y:b.y,w:b.w,h:b.h});
+    if(!P.hidden && (b.state==='threat' || contact)){
+      b.attackCd = (b.attackCd||0) - dt;
+      if(b.attackCd<=0){ P.bleeding=1; applyDamage(12); b.attackCd=0.7; }
+    } else { b.attackCd = Math.max(0,(b.attackCd||0)-dt*0.5); }
+    collide(b, dt);
+  }
+
+  // Needs & death
+  const FOOD_DEC_PER_S = 100/900;
+  const WATER_DEC_PER_S = 100/600;
+  const TWO_MIN = 100/120;
+  const BLEED = 12/60;
+  const SLEEP_DEC = 100/300;
+  const SLEEP_REC = 100/15;
+  function needsTick(dt){
+    P.food = Math.max(0, P.food - FOOD_DEC_PER_S*dt);
+    P.water = Math.max(0, P.water - WATER_DEC_PER_S*dt);
+    const inQuarters=(rooms[playerRoomIndex()]?.theme==='quarters');
+    if(inQuarters){ P.sleep=Math.min(100,P.sleep+SLEEP_REC*dt); } else { P.sleep=Math.max(0,P.sleep - SLEEP_DEC*dt); }
+    let drain=0; if(P.food<=0 || P.water<=0) drain += TWO_MIN*dt; if(P.bleeding>0) drain += BLEED*dt; if(drain>0) P.health=Math.max(0, P.health - drain);
+    if(P.health<=0 && !P.dead){ P.dead=true; document.getElementById('death').style.display='flex'; }
+  }
+  function respawn(){
+    document.getElementById('death').style.display='none';
+    P.dead=false; P.health=100; P.food=34; P.water=34; P.o2=100; P.sleep=50; P.bleeding=0; 
+    P.inv=new Array(8).fill(null); P.sel=0; P.attacking=false; P.prot=0; P.tint=null; P.tintArmor=null; P.armor=null; P.mainHand=null; P.offHand=null;
+    buildWorld(); showStatus('Respawned at cryo');
+  }
+  document.getElementById('death').addEventListener('pointerdown', (e)=>{ e.preventDefault(); if(P.dead) respawn(); }, {passive:false});
+  cv.addEventListener('pointerdown',(e)=>{ if(P.dead){ e.preventDefault(); respawn(); return; } }, {passive:false});
+
+  // Update & Draw
+  let lastTime = performance.now();
+  function update(dt){
+    timeAcc+=dt; blinkT+=dt;
+    const sp=P.crouch?140:220; P.vx = (keys.left?-sp:0) + (keys.right?sp:0);
+    if(P.vx>0) P.face=1; else if(P.vx<0) P.face=-1;
+    if(keys.jump && P.onGround && P.health>0){ P.vy=P.crouch?-420:-560; P.onGround=false; }
+    P.vy += 1600*dt; P.x+=P.vx*dt; P.y+=P.vy*dt; collide(P,dt);
+    computeHidden();
+    if(P.swingT>0) P.swingT-=dt;
+
+    for(const d of doors){
+      if(!d.closed && !d.locked){
+        d.autoT=(d.autoT||0)+dt; if(d.autoT>1.6){ d.closed=true; d.autoT=0; }
+      }
+    }
+
+    for(const b of bots){ stepBot(b,dt); if(b.hp<=0){ killBot(b); } }
+    for(const L of lures){ L.ttl -= dt; } while(lures.length && lures[0].ttl<=0){ lures.shift(); }
+    stepProjectiles(dt);
+
+    // Animate pickups (bob/fade)
+    for(const c of containers){ if(c.pickup){ c.bob += dt*2; c.life -= dt; } }
+
+    needsTick(dt); updateCamera(dt); updateHUD();
+  }
+  function draw(){
+    if(!READY) return;
+    cx.fillStyle='#0e1f3b'; cx.fillRect(0,0,VW,VH);
+    for(const R of rooms){ cx.fillStyle=ROOM_COLOR[R.theme]||'#162a4c'; cx.fillRect(sx(R.x), sy(R.y-R.h), R.w, R.h); cx.fillStyle='#cfe2ff'; cx.font='16px -apple-system,system-ui'; cx.fillText(ROOM_ICON[R.theme]||'', sx(R.x+6), sy(R.y-R.h+18)); }
+    cx.fillStyle='#17325d'; cx.fillRect(0, FLOOR_Y, VW, UI_RESERVED);
+
+    for(const c of cryos){ cx.fillStyle=c.broken?'#3ea0ff':'#7aa2ff'; cx.fillRect(sx(c.x), sy(c.y), c.w, c.h); cx.fillStyle='#cfe2ff'; cx.fillText('CRYO', sx(c.x+6), sy(c.y-6)); }
+    for(const b of beds){ cx.fillStyle='#8aa0e6'; cx.fillRect(sx(b.x), sy(b.y), b.w, b.h); cx.fillStyle='#cfe2ff'; cx.fillRect(sx(b.x+2), sy(b.y-10), b.w-4, 10); }
+    for(const c of covers){ cx.fillStyle=(c.type==='tall')?'rgba(35,60,105,0.95)':'rgba(120,135,160,0.85)'; cx.fillRect(sx(c.x), sy(c.y), c.w, c.h); }
+    for(const d of doors){ 
+      cx.fillStyle=d.closed?'rgba(255,60,60,0.85)':'rgba(130,150,175,0.18)'; cx.fillRect(sx(d.x), sy(d.y), d.w, d.h);
+      if(d.locked){ cx.fillStyle = 'rgba(255,210,120,'+(0.5+0.5*Math.abs(Math.sin(blinkT*4)))+')'; cx.fillRect(sx(d.x)+2, sy(d.y)+2, d.w-4, 6); }
+      cx.fillStyle='#bcd4f7'; cx.fillRect(sx(d.padLeft.x-8), sy(d.padLeft.y-12), d.padLeft.w, d.padLeft.h);
+      cx.fillStyle='#8ea2c9'; cx.fillRect(sx(d.padRight.x-8), sy(d.padRight.y-12), d.padRight.w, d.padRight.h);
+    }
+
+    // Containers & pickups
+    for(const c of containers){
+      const x=sx(c.x), y=sy(c.y);
+      if(c.pickup){
+        const yOff = Math.sin(c.bob||0)*1.2;
+        const alpha = 0.75 + 0.25*Math.abs(Math.sin((c.bob||0)*1.5));
+        cx.globalAlpha = alpha;
+        cx.fillStyle='#1a2a4a'; cx.fillRect(x, y+yOff, c.w, c.h);
+        cx.strokeStyle='#6e8fc7'; cx.lineWidth=1; cx.strokeRect(x+0.5, y+yOff+0.5, c.w-1, c.h-1);
+        cx.font='14px -apple-system,system-ui'; cx.fillStyle='#eaf2ff';
+        cx.textAlign='center'; cx.textBaseline='middle';
+        cx.fillText(c.glyph||'•', x + c.w/2, y + yOff + c.h/2 + 0.5);
+        cx.textAlign='start'; cx.textBaseline='alphabetic';
+        cx.globalAlpha = 1;
+      } else {
+        cx.fillStyle=c.opened?'#6a7a92':'#9fb3cc'; cx.fillRect(x,y,c.w,c.h);
+        if(!c.opened){ cx.fillStyle='#e4eefc'; cx.fillRect(x+2,y-4,c.w-4,6); }
+      }
+    }
+
+    for(const b of benches){ cx.fillStyle='#b0c4ff'; cx.fillRect(sx(b.x), sy(b.y), b.w, b.h); cx.fillStyle='#cfe2ff'; cx.font='16px -apple-system,system-ui'; cx.fillText('🛠️', sx(b.x+6), sy(b.y-8)); }
+
+    for(const b of bots){
+      cx.fillStyle=(b.state==='patrol')?'#ffd43b':(b.state==='alert')?'#ffa94d':'#ff5c5c';
+      cx.fillRect(sx(b.x), sy(b.y), b.w, b.h);
+      const bw=b.w, bh=3, px=sx(b.x), py=sy(b.y)-8;
+      cx.fillStyle='rgba(30,40,60,0.9)'; cx.fillRect(px, py, bw, bh);
+      const frac=Math.max(0,b.hp)/b.hpMax; cx.fillStyle='#7dff9a'; cx.fillRect(px, py, bw*frac, bh);
+      cx.fillStyle='#cfe2ff'; cx.font='10px ui-monospace'; cx.fillText(String(b.hpMax), px+bw+2, py+bh);
+      cx.fillStyle='#ffffff'; cx.font='14px -apple-system,system-ui'; cx.fillText(b.icon||'🟡', sx(b.x+b.w/2-8), sy(b.y)-16);
+    }
+
+    // Player
+    cx.fillStyle= P.tint ? P.tint : BASE_COLOR;
+    cx.fillRect(sx(P.x), sy(P.y), P.w, P.h);
+    cx.strokeStyle=P.crouch?'#bde0fe':'#fff'; cx.lineWidth=2; cx.strokeRect(sx(P.x), sy(P.y), P.w, P.h);
+    const holdingTool = (P.mainHand && P.mainHand.id==='tool') || (P.offHand && P.offHand.id==='tool');
+    const holdingCan  = (P.mainHand && P.mainHand.id==='can-noise') || (P.offHand && P.offHand.id==='can-noise');
+    const hx = sx(P.face>0? (P.x+P.w) : P.x);
+    const hy = sy(P.y+P.h*0.6);
+    if(holdingTool){ cx.font='16px -apple-system,system-ui'; cx.fillStyle='#e6f3ff'; const offset = (P.swingT>0? 4*Math.sin((1-(P.swingT/0.25))*Math.PI) : 0) * (P.face>0?1:-1); cx.fillText('🔧', hx+offset-(P.face>0?0:12), hy+4); }
+    else if(holdingCan){ cx.fillStyle='#d7dee9'; cx.fillRect(hx-3, hy-3, 6, 6); }
+
+    for(const L of lures){ const t = (L.ttl/L.life); const r = 13 + 8*(1-t); cx.beginPath(); cx.arc(sx(L.x), sy(L.y), r, 0, Math.PI*2); cx.strokeStyle='rgba(200,230,255,0.95)'; cx.lineWidth=2; cx.stroke(); }
+    for(const p of projectiles){ cx.fillStyle='#d7dee9'; cx.fillRect(sx(p.x)-3, sy(p.y)-3, 6, 6); }
+  }
+
+  function gameLoop(ts){
+    const now = ts || performance.now();
+    const dt = Math.min(0.033, (now - lastTime)/1000);
+    lastTime = now;
+    if(READY){ update(dt); draw(); }
+    requestAnimationFrame(gameLoop);
+  }
+
+  fit(true); requestAnimationFrame(gameLoop);
+  console.log('Loaded', VERSION);
+})();
+</script>
+</body>
+</html>
+"""
+path = "/mnt/data/DeadShip_FTUE_v10_16r_pickupPolish_dropUX.html"
+with open(path, "w", encoding="utf-8") as f:
+    f.write(content)
+
+print(path)
